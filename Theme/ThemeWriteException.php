@@ -12,7 +12,11 @@ class ThemeWriteException extends \RuntimeException
     /**
      * @param array<string, string> $parameters
      */
-    public function __construct(string $message, private readonly array $parameters = [], ?\Throwable $previous = null)
+    public function __construct(
+        string $message,
+        private readonly array $parameters = [],
+        ?\Throwable $previous = null
+    )
     {
         parent::__construct($message, 0, $previous);
     }

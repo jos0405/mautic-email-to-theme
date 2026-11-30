@@ -165,7 +165,7 @@ class ThemeWriter
         $base      = pathinfo($suggested, PATHINFO_FILENAME);
         $extension = pathinfo($suggested, PATHINFO_EXTENSION);
 
-        for ($i = 1; ; ++$i) {
+        for ($i = 1;; ++$i) {
             $name = 1 === $i ? $suggested : $base.'-'.$i.'.'.$extension;
             if (isset($taken[$name])) {
                 if ($taken[$name] === $hash) {

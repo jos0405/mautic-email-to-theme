@@ -14,7 +14,9 @@ use MauticPlugin\GrapesJsBuilderBundle\Entity\GrapesJsBuilder;
  */
 class MjmlSource
 {
-    public function __construct(private readonly EntityManagerInterface $em)
+    public function __construct(
+        private readonly EntityManagerInterface $em
+    )
     {
     }
 

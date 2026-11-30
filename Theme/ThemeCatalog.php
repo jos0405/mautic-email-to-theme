@@ -12,7 +12,9 @@ use Symfony\Component\String\Slugger\AsciiSlugger;
  */
 class ThemeCatalog
 {
-    public function __construct(private readonly ThemeHelper $themeHelper)
+    public function __construct(
+        private readonly ThemeHelper $themeHelper
+    )
     {
     }
 
