@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace MauticPlugin\EmailToThemeBundle\Theme;
+namespace MauticPlugin\EmailToThemeBundle\Exception;
 
 /**
  * An image could not be copied. The message is a translation key.

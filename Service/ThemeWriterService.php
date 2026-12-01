@@ -2,13 +2,14 @@
 
 declare(strict_types=1);
 
-namespace MauticPlugin\EmailToThemeBundle\Theme;
+namespace MauticPlugin\EmailToThemeBundle\Service;
 
 use Mautic\CoreBundle\Helper\PathsHelper;
-use MauticPlugin\EmailToThemeBundle\Theme\Model\CollectedAsset;
-use MauticPlugin\EmailToThemeBundle\Theme\Model\CollectionResult;
-use MauticPlugin\EmailToThemeBundle\Theme\Model\ConversionRequest;
-use MauticPlugin\EmailToThemeBundle\Theme\Model\ConversionResult;
+use MauticPlugin\EmailToThemeBundle\DTO\CollectedAsset;
+use MauticPlugin\EmailToThemeBundle\DTO\CollectionResult;
+use MauticPlugin\EmailToThemeBundle\DTO\ConversionRequest;
+use MauticPlugin\EmailToThemeBundle\DTO\ConversionResult;
+use MauticPlugin\EmailToThemeBundle\Exception\ThemeWriteException;
 use Symfony\Component\Filesystem\Filesystem;
 
 /**
@@ -16,20 +17,19 @@ use Symfony\Component\Filesystem\Filesystem;
  *
  * A new theme is built in a hidden folder and moved into place at the end, so a failure never
  * leaves half a theme in the theme list. Before an existing theme is updated, its whole folder
- * is zipped to the backup folder; without a backup nothing is changed.
+ * is backed up (ThemeBackupService); without a backup nothing is changed.
  */
-class ThemeWriter
+class ThemeWriterService
 {
-    public const THUMBNAIL_MAX_WIDTH = 600;
-
     private const SKELETON_DIR = __DIR__.'/../Resources/theme';
 
-    private Filesystem $filesystem;
+    private readonly Filesystem $filesystem;
 
     public function __construct(
         private readonly PathsHelper $pathsHelper,
-        private readonly TemplateBuilder $templateBuilder,
-        private readonly string $backupDir,
+        private readonly TemplateBuilderService $templateBuilder,
+        private readonly ThumbnailService $thumbnails,
+        private readonly ThemeBackupService $backups,
     ) {
         $this->filesystem = new Filesystem();
     }
@@ -39,7 +39,7 @@ class ThemeWriter
      */
     public function write(ConversionRequest $request, string $mjml, CollectionResult $collection): ConversionResult
     {
-        $root = rtrim((string) $this->pathsHelper->getSystemPath('themes', true), '/');
+        $root = rtrim($this->pathsHelper->getThemesPath(), '/');
 
         return ConversionRequest::MODE_UPDATE === $request->mode
             ? $this->update($root, $request, $mjml, $collection)
@@ -48,15 +48,15 @@ class ThemeWriter
 
     private function create(string $root, ConversionRequest $request, string $mjml, CollectionResult $collection): ConversionResult
     {
-        $key    = ThemeCatalog::keyFor($request->name);
+        $key    = ThemeCatalogService::keyFor($request->name);
         $target = $root.'/'.$key;
         if ($this->filesystem->exists($target)) {
-            throw new ThemeWriteException('mautic.email_to_theme.error.exists', ['%key%' => $key]);
+            throw new ThemeWriteException('friendly.emailtotheme.error.exists', ['%key%' => $key]);
         }
 
         // Thumbnail first: a bad upload should fail before anything is written.
         $thumbnail = null !== $request->thumbnailPath
-            ? $this->thumbnailPng($request->thumbnailPath)
+            ? $this->thumbnails->toPng($request->thumbnailPath)
             : (string) file_get_contents(self::SKELETON_DIR.'/thumbnail.png');
 
         $staging = $root.'/.email-to-theme-'.bin2hex(random_bytes(6));
@@ -76,14 +76,14 @@ class ThemeWriter
             $this->filesystem->dumpFile($staging.'/thumbnail.png', $thumbnail);
 
             if ($this->filesystem->exists($target) || !@rename($staging, $target)) {
-                throw new ThemeWriteException('mautic.email_to_theme.error.exists', ['%key%' => $key]);
+                throw new ThemeWriteException('friendly.emailtotheme.error.exists', ['%key%' => $key]);
             }
         } catch (ThemeWriteException $e) {
             $this->filesystem->remove($staging);
             throw $e;
         } catch (\Throwable $e) {
             $this->filesystem->remove($staging);
-            throw new ThemeWriteException('mautic.email_to_theme.error.write', [], $e);
+            throw new ThemeWriteException('friendly.emailtotheme.error.write', [], $e);
         }
 
         return new ConversionResult($key, $request->name, true, count($map), $collection->skipped, null);
@@ -94,35 +94,36 @@ class ThemeWriter
         $key = (string) $request->targetKey;
         $dir = $root.'/'.$key;
         if ('' === $key || 1 !== preg_match('/^[A-Za-z0-9._-]+$/', $key) || str_starts_with($key, '.') || !is_dir($dir)) {
-            throw new ThemeWriteException('mautic.email_to_theme.error.not_found', ['%key%' => $key]);
+            throw new ThemeWriteException('friendly.emailtotheme.error.notfound', ['%key%' => $key]);
         }
 
         $configFile = $dir.'/config.json';
         $config     = json_decode((string) @file_get_contents($configFile), true);
         if (!is_array($config)) {
-            throw new ThemeWriteException('mautic.email_to_theme.error.bad_config', ['%key%' => $key]);
+            throw new ThemeWriteException('friendly.emailtotheme.error.badconfig', ['%key%' => $key]);
         }
 
-        $thumbnail = null !== $request->thumbnailPath ? $this->thumbnailPng($request->thumbnailPath) : null;
-        $backup    = $this->backup($dir, $key);
+        $thumbnail = null !== $request->thumbnailPath ? $this->thumbnails->toPng($request->thumbnailPath) : null;
+        $backup    = $this->backups->backup($dir, $key);
 
         try {
             $this->filesystem->mkdir([$dir.'/html', $dir.'/assets']);
             $map = $this->writeAssets($dir.'/assets', $collection->assets);
-            $this->replaceFile($dir.'/html/email.html.twig', $this->templateBuilder->build($mjml, $map));
+            // dumpFile writes to a temporary file and renames it, so readers never see half a file.
+            $this->filesystem->dumpFile($dir.'/html/email.html.twig', $this->templateBuilder->build($mjml, $map));
             $this->copySkeleton($dir, true);
             $name = (string) ($config['name'] ?? $key);
-            $this->replaceFile($configFile, $this->encode($this->config($config, $name, $request)));
+            $this->filesystem->dumpFile($configFile, $this->encode($this->config($config, $name, $request)));
 
             if (null !== $thumbnail) {
-                $this->replaceFile($dir.'/thumbnail.png', $thumbnail);
+                $this->filesystem->dumpFile($dir.'/thumbnail.png', $thumbnail);
                 // An email-specific thumbnail would win over thumbnail.png in the theme picker.
                 if ($this->filesystem->exists($dir.'/thumbnail_email.png')) {
-                    $this->replaceFile($dir.'/thumbnail_email.png', $thumbnail);
+                    $this->filesystem->dumpFile($dir.'/thumbnail_email.png', $thumbnail);
                 }
             }
         } catch (\Throwable $e) {
-            throw new ThemeWriteException('mautic.email_to_theme.error.update_failed', ['%backup%' => $backup], $e);
+            throw new ThemeWriteException('friendly.emailtotheme.error.updatefailed', ['%backup%' => $backup], $e);
         }
 
         return new ConversionResult($key, $name, false, count($map), $collection->skipped, $backup);
@@ -165,7 +166,7 @@ class ThemeWriter
         $base      = pathinfo($suggested, PATHINFO_FILENAME);
         $extension = pathinfo($suggested, PATHINFO_EXTENSION);
 
-        for ($i = 1; ; ++$i) {
+        for ($i = 1;; ++$i) {
             $name = 1 === $i ? $suggested : $base.'-'.$i.'.'.$extension;
             if (isset($taken[$name])) {
                 if ($taken[$name] === $hash) {
@@ -213,82 +214,6 @@ class ThemeWriter
         ];
 
         return $config;
-    }
-
-    /**
-     * @throws ThemeWriteException
-     */
-    private function backup(string $dir, string $key): string
-    {
-        $params = ['%dir%' => $this->backupDir];
-        if (!class_exists(\ZipArchive::class)) {
-            throw new ThemeWriteException('mautic.email_to_theme.error.backup', $params);
-        }
-
-        try {
-            $this->filesystem->mkdir($this->backupDir, 0750);
-        } catch (\Throwable $e) {
-            throw new ThemeWriteException('mautic.email_to_theme.error.backup_dir', $params, $e);
-        }
-        if (!is_writable($this->backupDir)) {
-            throw new ThemeWriteException('mautic.email_to_theme.error.backup_dir', $params);
-        }
-
-        $path = $this->backupDir.'/'.$key.'-'.gmdate('Ymd-His').'-'.bin2hex(random_bytes(3)).'.zip';
-        $zip  = new \ZipArchive();
-        if (true !== $zip->open($path, \ZipArchive::CREATE | \ZipArchive::EXCL)) {
-            throw new ThemeWriteException('mautic.email_to_theme.error.backup', $params);
-        }
-
-        $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS));
-        foreach ($files as $file) {
-            /** @var \SplFileInfo $file */
-            if ($file->isFile() && !$file->isLink()) {
-                $zip->addFile($file->getPathname(), $key.'/'.substr($file->getPathname(), strlen($dir) + 1));
-            }
-        }
-
-        if (!$zip->close() || !is_file($path)) {
-            throw new ThemeWriteException('mautic.email_to_theme.error.backup', $params);
-        }
-
-        return $path;
-    }
-
-    /**
-     * Converts the upload to PNG (the only thumbnail format the theme picker reads),
-     * scaled down to the picker's width.
-     *
-     * @throws ThemeWriteException
-     */
-    private function thumbnailPng(string $path): string
-    {
-        $contents = @file_get_contents($path);
-        $image    = false !== $contents && function_exists('imagecreatefromstring') ? @imagecreatefromstring($contents) : false;
-        if (false === $image) {
-            throw new ThemeWriteException('mautic.email_to_theme.error.thumbnail');
-        }
-
-        $width  = imagesx($image);
-        $height = imagesy($image);
-        if ($width > self::THUMBNAIL_MAX_WIDTH) {
-            $scaled = imagescale($image, self::THUMBNAIL_MAX_WIDTH, max(1, (int) round($height * self::THUMBNAIL_MAX_WIDTH / $width)));
-            if (false !== $scaled) {
-                $image = $scaled;
-            }
-        }
-        imagesavealpha($image, true);
-
-        ob_start();
-        imagepng($image, null, 9);
-
-        return (string) ob_get_clean();
-    }
-
-    private function replaceFile(string $path, string $contents): void
-    {
-        // dumpFile writes to a temporary file and renames it, so readers never see half a file.
-        $this->filesystem->dumpFile($path, $contents);
     }
 
     /**

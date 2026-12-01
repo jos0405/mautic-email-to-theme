@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Run from docroot/app: ../../vendor/bin/phpunit -c ../plugins/EmailToThemeBundle/phpunit.xml.dist
+  Plugin in <project>/plugins (inside DDEV, from the project root):
+    bin/phpunit -c plugins/EmailToThemeBundle/phpunit.xml.dist with the bootstrap option set to
+    vendor/autoload.php (exact command in README.md, "Development")
+  Plugin in <project>/docroot/plugins (recommended-project layout), from docroot/app:
+    ../../vendor/bin/phpunit -c ../plugins/EmailToThemeBundle/phpunit.xml.dist
   Needs Mautic's dev dependencies and DB_HOST, DB_PORT, DB_USER and DB_PASSWD for a
   separate test database, for example in the project root's .env.test.local.
 -->

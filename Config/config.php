@@ -7,22 +7,23 @@ use MauticPlugin\EmailToThemeBundle\Controller\ConvertController;
 return [
     'name'        => 'Email to Theme',
     'description' => 'Turn an email built with the drag-and-drop (MJML) builder into an email theme, or update an existing theme from it.',
-    'version'     => '1.0.0',
+    'version'     => '1.1.0',
     'author'      => 'Friendly',
-    'routes'      => [
+
+    'routes' => [
         'main' => [
-            'mautic_email_to_theme_convert' => [
-                'path'         => '/email-to-theme/{emailId}',
-                'controller'   => ConvertController::class.'::convertAction',
+            'mautic_email_to_theme_new' => [
+                'path'         => '/email-to-theme/{emailId}/new',
+                'controller'   => ConvertController::class.'::newAction',
+                'method'       => 'GET|POST',
+                'requirements' => ['emailId' => '\d+'],
+            ],
+            'mautic_email_to_theme_update' => [
+                'path'         => '/email-to-theme/{emailId}/update',
+                'controller'   => ConvertController::class.'::updateAction',
                 'method'       => 'GET|POST',
                 'requirements' => ['emailId' => '\d+'],
             ],
         ],
-    ],
-    'parameters' => [
-        // Largest image (in bytes) copied into a theme's assets folder.
-        'email_to_theme_max_image_bytes' => 5 * 1024 * 1024,
-        // Download images that are not stored on this Mautic (public addresses only).
-        'email_to_theme_fetch_remote'    => true,
     ],
 ];

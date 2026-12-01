@@ -2,11 +2,15 @@
 
 declare(strict_types=1);
 
-use MauticPlugin\EmailToThemeBundle\Theme\AssetCollector;
-use MauticPlugin\EmailToThemeBundle\Theme\ThemeWriter;
+use Mautic\CoreBundle\DependencyInjection\MauticCoreExtension;
+use MauticPlugin\EmailToThemeBundle\Integration\EmailToThemeIntegration;
+use MauticPlugin\EmailToThemeBundle\Service\RemoteImageService;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 
-use function Symfony\Component\DependencyInjection\Loader\Configurator\param;
+use function Symfony\Component\DependencyInjection\Loader\Configurator\inline_service;
+use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
+
+use Symfony\Component\HttpClient\NoPrivateNetworkHttpClient;
 
 return function (ContainerConfigurator $configurator): void {
     $services = $configurator->services()
@@ -15,17 +19,22 @@ return function (ContainerConfigurator $configurator): void {
         ->autoconfigure()
         ->public();
 
+    // On top of MauticCoreExtension::DEFAULT_EXCLUDES (Config, DTO, Entity, Exception, Tests, ...).
+    $excludes = [
+        'Assets',
+        'EmailToThemeBundle.php',
+        'Resources',
+        'Translations',
+    ];
+
     $services->load('MauticPlugin\\EmailToThemeBundle\\', '../')
-        ->exclude('../{'.implode(',', array_merge(
-            Mautic\CoreBundle\DependencyInjection\MauticCoreExtension::DEFAULT_EXCLUDES,
-            ['EmailToThemeBundle.php', 'Theme/Model', 'Theme/*Exception.php', 'Assets', 'docs', 'Resources', 'Translations'],
-        )).'}');
+        ->exclude('../{'.implode(',', array_merge(MauticCoreExtension::DEFAULT_EXCLUDES, $excludes)).'}');
 
-    $services->set(AssetCollector::class)
-        ->arg('$docroot', param('kernel.project_dir').'/docroot')
-        // Never Mautic's shared client: downloads must refuse private network addresses.
-        ->arg('$client', null);
+    // PluginBundle looks the integration up as "mautic.integration.<lowercased file name>";
+    // without this alias its settings row is never created.
+    $services->alias('mautic.integration.emailtotheme', EmailToThemeIntegration::class);
 
-    $services->set(ThemeWriter::class)
-        ->arg('$backupDir', param('kernel.project_dir').'/var/email-to-theme-backups');
+    // Image addresses come from email content: downloads must refuse private network addresses.
+    $services->set(RemoteImageService::class)
+        ->arg('$client', inline_service(NoPrivateNetworkHttpClient::class)->args([service('http_client')]));
 };
