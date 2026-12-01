@@ -43,6 +43,7 @@ final class ConvertFunctionalTest extends MauticMysqlTestCase
         $this->publishIntegration('GrapesJS Builder', 'GrapesJsBuilderBundle', 'grapesjsbuilder');
         $this->emailToTheme = $this->publishIntegration('Email to Theme', 'EmailToThemeBundle', 'EmailToTheme');
         // Keep backups out of the default folder, which may not exist on the test machine.
+        $_ENV[SettingsService::ENV_ALLOW_BACKUP_DIR_CHANGE] = 'true';
         $this->emailToTheme->setFeatureSettings(['integration' => ['backup_dir' => sys_get_temp_dir().'/e2t-test-backups']]);
         $this->em->flush();
         $this->backupDirExisted = is_dir($this->backupDir());
@@ -50,6 +51,7 @@ final class ConvertFunctionalTest extends MauticMysqlTestCase
 
     protected function beforeTearDown(): void
     {
+        $_ENV[SettingsService::ENV_ALLOW_BACKUP_DIR_CHANGE] = 'true';
         $fs = new Filesystem();
         $fs->remove($this->themesDir().'/'.$this->key);
         $fs->remove(glob($this->backupDir().'/'.$this->key.'-*.zip') ?: []);
@@ -183,6 +185,32 @@ final class ConvertFunctionalTest extends MauticMysqlTestCase
         }
         $this->assertStringContainsString('value="'.SettingsService::DEFAULT_BACKUP_DIR.'"', $html, 'defaults are prefilled with an absolute backup folder');
         $this->assertStringContainsString('Must be an absolute path', $html, 'the backup folder field explains the absolute path rule');
+    }
+
+    public function testBackupDirIsReadOnlyWithoutTheEnvVariable(): void
+    {
+        unset($_ENV[SettingsService::ENV_ALLOW_BACKUP_DIR_CHANGE]);
+
+        $crawler = $this->client->request('GET', '/s/integration/EmailToTheme/config');
+        self::assertResponseIsSuccessful();
+
+        $field = $crawler->filter('input[name="integration_config[featureSettings][integration][backup_dir]"]');
+        $this->assertCount(1, $field);
+        $this->assertSame('readonly', $field->attr('readonly'));
+        $this->assertSame(SettingsService::DEFAULT_BACKUP_DIR, $field->attr('value'), 'a saved folder is not shown while locked');
+        $this->assertStringContainsString(SettingsService::ENV_ALLOW_BACKUP_DIR_CHANGE.'=true', $crawler->text());
+        $this->assertSame(SettingsService::DEFAULT_BACKUP_DIR, self::getContainer()->get(SettingsService::class)->getBackupDir());
+    }
+
+    public function testBackupDirIsEditableWithTheEnvVariable(): void
+    {
+        $crawler = $this->client->request('GET', '/s/integration/EmailToTheme/config');
+        self::assertResponseIsSuccessful();
+
+        $field = $crawler->filter('input[name="integration_config[featureSettings][integration][backup_dir]"]');
+        $this->assertCount(1, $field);
+        $this->assertNull($field->attr('readonly'));
+        $this->assertSame(sys_get_temp_dir().'/e2t-test-backups', $field->attr('value'));
     }
 
     public function testNothingIsOfferedUntilTheIntegrationIsPublished(): void

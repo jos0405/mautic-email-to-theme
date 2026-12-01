@@ -13,6 +13,35 @@ use PHPUnit\Framework\TestCase;
 
 final class SettingsServiceTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        $_ENV[SettingsService::ENV_ALLOW_BACKUP_DIR_CHANGE] = 'true';
+    }
+
+    protected function tearDown(): void
+    {
+        unset($_ENV[SettingsService::ENV_ALLOW_BACKUP_DIR_CHANGE]);
+    }
+
+    public function testStoredBackupDirIsIgnoredWithoutTheEnvVariable(): void
+    {
+        $settings = $this->settings(true, ['backup_dir' => '/backups/themes']);
+
+        foreach ([null, 'false', '0', 'nope'] as $value) {
+            if (null === $value) {
+                unset($_ENV[SettingsService::ENV_ALLOW_BACKUP_DIR_CHANGE]);
+            } else {
+                $_ENV[SettingsService::ENV_ALLOW_BACKUP_DIR_CHANGE] = $value;
+            }
+            $this->assertFalse($settings->canChangeBackupDir());
+            $this->assertSame(SettingsService::DEFAULT_BACKUP_DIR, $settings->getBackupDir());
+        }
+
+        $_ENV[SettingsService::ENV_ALLOW_BACKUP_DIR_CHANGE] = '1';
+        $this->assertTrue($settings->canChangeBackupDir());
+        $this->assertSame('/backups/themes', $settings->getBackupDir());
+    }
+
     public function testDefaultsWhenTheIntegrationIsMissing(): void
     {
         $helper = $this->createMock(IntegrationsHelper::class);

@@ -19,6 +19,12 @@ class SettingsService
     public const FETCH_REMOTE   = 'fetch_remote';
     public const BACKUP_DIR     = 'backup_dir';
 
+    /**
+     * Env variable (.env.local) that allows changing the backup folder. Not defined, or anything
+     * other than true/1/yes/on, means the default folder is used and the field is read-only.
+     */
+    public const ENV_ALLOW_BACKUP_DIR_CHANGE = 'MAUTIC_EMAILTOTHEME_ALLOW_BACKUP_DIR_CHANGE';
+
     public const DEFAULT_MAX_IMAGE_SIZE = 5;
     public const DEFAULT_FETCH_REMOTE   = true;
     public const DEFAULT_BACKUP_DIR     = '/var/www/html/mautic/var/email-to-theme-backups';
@@ -64,11 +70,24 @@ class SettingsService
     }
 
     /**
-     * Absolute folder for theme backups. The setting must be an absolute path; an empty or
-     * relative value gives the default.
+     * Whether this instance may change the backup folder (ENV_ALLOW_BACKUP_DIR_CHANGE).
+     * Read on each request, so no cache clear is needed after changing it.
+     */
+    public function canChangeBackupDir(): bool
+    {
+        return filter_var($_ENV[self::ENV_ALLOW_BACKUP_DIR_CHANGE] ?? false, FILTER_VALIDATE_BOOLEAN);
+    }
+
+    /**
+     * Absolute folder for theme backups. The stored setting is used only while canChangeBackupDir()
+     * and only if it is an absolute path; otherwise this gives the default.
      */
     public function getBackupDir(): string
     {
+        if (!$this->canChangeBackupDir()) {
+            return $this->getDefaultBackupDir();
+        }
+
         $dir = trim((string) ($this->getSettings()[self::BACKUP_DIR] ?? ''));
 
         return '' !== $dir && Path::isAbsolute($dir) ? rtrim(Path::canonicalize($dir), '/') : $this->getDefaultBackupDir();

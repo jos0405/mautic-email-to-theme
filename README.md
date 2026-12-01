@@ -13,7 +13,12 @@ email theme, or updates an existing theme from it.
 |---|---|---|
 | Largest image (MB) | 5 | Larger images are not copied and keep their address. |
 | Download images from other sites | Yes | Copy images that are not on this Mautic (public addresses only). |
-| Backup folder | `/var/www/html/mautic/var/email-to-theme-backups` | Absolute path where a theme is zipped before an update. |
+| Backup folder | `/var/www/html/mautic/var/email-to-theme-backups` | Absolute path where a theme is zipped before an update. Read-only unless `MAUTIC_EMAILTOTHEME_ALLOW_BACKUP_DIR_CHANGE` is set (below). |
+
+4. Optional: set `MAUTIC_EMAILTOTHEME_ALLOW_BACKUP_DIR_CHANGE=true` in `.env.local` to allow changing the
+   backup folder. Not defined means false, and so does any value other than `true`, `1`, `yes` or `on`.
+   While it is false the field is read-only, a submitted value is ignored, and the default folder is used
+   even if another one was saved earlier. Read on each request, so no cache clear is needed.
 
 ## Using it
 
