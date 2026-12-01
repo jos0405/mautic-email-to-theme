@@ -1,5 +1,5 @@
 {
-    "name": "friendly/mautic-email-to-theme",
+    "name": "jos0405/mautic-email-to-theme",
     "description": "Turn a Mautic email built with the MJML builder into an email theme, or update an existing theme from it",
     "type": "mautic-plugin",
     "license": "GPL-3.0-or-later",
