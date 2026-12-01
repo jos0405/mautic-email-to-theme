@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace MauticPlugin\EmailToThemeBundle\Theme;
+namespace MauticPlugin\EmailToThemeBundle\Service;
 
 use Mautic\CoreBundle\Helper\ThemeHelper;
 use Symfony\Component\String\Slugger\AsciiSlugger;
@@ -10,12 +10,11 @@ use Symfony\Component\String\Slugger\AsciiSlugger;
 /**
  * Which themes can be updated, and which folder name a new theme gets.
  */
-class ThemeCatalog
+class ThemeCatalogService
 {
     public function __construct(
-        private readonly ThemeHelper $themeHelper
-    )
-    {
+        private readonly ThemeHelper $themeHelper,
+    ) {
     }
 
     /**

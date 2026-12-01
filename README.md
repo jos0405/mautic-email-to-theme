@@ -3,21 +3,27 @@
 A Mautic 7 plugin that turns an email built with the drag-and-drop (MJML) builder into an
 email theme, or updates an existing theme from it.
 
+## Setup
+
+1. Install: `php bin/console mautic:plugins:reload`.
+2. Enable it: Settings › Plugins › **Email to Theme** › Enabled. The plugin does nothing until then.
+3. Optional settings on the **Features** tab:
+
+| Setting | Default | What it does |
+|---|---|---|
+| Largest image (MB) | 5 | Larger images are not copied and keep their address. |
+| Download images from other sites | Yes | Copy images that are not on this Mautic (public addresses only). |
+| Backup folder | `/var/www/html/mautic/var/email-to-theme-backups` | Absolute path where a theme is zipped before an update. |
+
 ## Using it
 
-1. Open an email (Channels › Emails › click the email).
-2. Click **Save as theme**. The button is only there for emails built with the MJML builder
-   and for users who may create or edit themes.
-   <img width="497" height="481" alt="emailtotheme" src="https://github.com/user-attachments/assets/14a6bb5e-a1c3-4565-b2cb-15389a665064" />
-
-4. Choose:
-   - **Create a new theme**: enter a name. The folder name is made from it
-     ("Spring Sale" → `themes/spring-sale`).
-     <img width="1104" height="410" alt="emailtotheme2" src="https://github.com/user-attachments/assets/5a69c112-b7ee-4e16-aca3-1c33efe8654d" />
-
-   - **Update an existing theme**: pick the theme. It keeps its name and folder.
-5. Optionally upload a thumbnail (PNG, JPEG, GIF or WebP; converted to PNG, at most 600 px wide).
-6. Click **Save theme**. New emails can now start from the theme.
+1. Open an email (Channels › Emails › click the email). Only emails built with the MJML builder
+   show the buttons below, and only for users who may create or edit themes.
+2. Click **Save as new theme** and enter a name. The folder name is made from it
+   ("Spring Sale" → `themes/spring-sale`).
+   Or click **Update theme** and pick the theme. It keeps its name and folder.
+3. Optionally upload a thumbnail (PNG, JPEG, GIF or WebP; converted to PNG, at most 600 px wide).
+4. Click **Save theme**. New emails can now start from the theme.
 
 Emails that already use a theme do not change when the theme is updated: Mautic copies a theme
 into an email when the email is created.
@@ -37,15 +43,13 @@ themes/<key>/
 
 - **Content**: the MJML is kept exactly as built, including tokens like `{contactfield=firstname}`.
   Text that looks like Twig (`{{`, `{%`, `{#`) is escaped so it comes out unchanged.
-- **Images**: images on this Mautic (only from `media/` and `themes/`) are copied from disk.
-  Other images are downloaded over http(s) from public addresses only, at most 5 MB each
-  (`email_to_theme_max_image_bytes`). Downloads can be switched off with
-  `email_to_theme_fetch_remote: false`. SVG is accepted only from this Mautic. The file type is
+- **Images**: images on this Mautic (only from the media and themes folders, wherever the web root
+  is) are copied from disk. Other images are downloaded over http(s) from public addresses only.
+  Size limit and downloads are plugin settings (see Setup). SVG is accepted only from this Mautic. The file type is
   read from the bytes. Images that cannot be copied keep their address and are listed after saving.
   In the template, copied images use `getAssetUrl('themes/'~template~'/assets/…')`, as Mautic's own
   themes do.
-- **Updating**: the whole theme folder is zipped to `var/email-to-theme-backups/<key>-<date>.zip`
-  (outside the web root) first. If the backup fails, nothing is changed. Other files in the theme
+- **Updating**: the whole theme folder is first zipped to `<backup folder>/<key>-<date>.zip`. If the backup fails, nothing is changed. Other files in the theme
   (page templates, other assets) are kept. An image with the same name but different content is saved
   as `name-2.png` and so on, so pages that use the old file keep working.
 - **Mautic's own themes** (brienz, blank…) cannot be updated: a Mautic update would overwrite them.
@@ -64,13 +68,19 @@ To restore a backup, unzip it into `themes/` (it contains the `<key>/` folder).
 
 ## Development
 
-Code lives in `Theme/` (`MjmlSource`, `AssetCollector`, `TemplateBuilder`, `ThemeWriter`, `ThemeCatalog`),
-the page in `Controller/ConvertController.php` and the button in `EventListener/ButtonSubscriber.php`.
+| Folder | Contents |
+|---|---|
+| `Controller/ConvertController.php` | `newAction` and `updateAction`, one route and form each |
+| `EventListener/ButtonSubscriber.php` | the two buttons on the email page |
+| `Form/Type/` | `NewThemeType`, `UpdateThemeType` (both extend `AbstractThemeType`), `ConfigFeaturesType` (settings) |
+| `Integration/` | `EmailToThemeIntegration` and `Support/ConfigSupport` (settings tab) |
+| `Service/` | `SettingsService`, `MjmlSourceService`, `AssetCollectorService` (uses `AssetReferenceService`, `LocalImageService`, `RemoteImageService`), `TemplateBuilderService`, `ThemeWriterService` (uses `ThumbnailService`, `ThemeBackupService`), `ThemeCatalogService` |
+| `DTO/`, `Exception/` | value objects and exceptions |
 
 Tests (unit and functional; functional tests write a randomly named theme to the real `themes/`
-folder and remove it afterwards):
+folder and remove it afterwards). From the Mautic root, inside DDEV:
 
 ```
-rm -rf var/cache/test          # from the project root
-cd docroot/app && ../../vendor/bin/phpunit -c ../plugins/EmailToThemeBundle/phpunit.xml.dist
+rm -rf var/cache/test
+bin/phpunit --bootstrap vendor/autoload.php -c plugins/EmailToThemeBundle/phpunit.xml.dist
 ```
